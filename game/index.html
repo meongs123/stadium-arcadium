@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>STADIUM ARCADIUM — 5v5 under the floodlights</title>
+<meta name="description" content="Stadium Arcadium: a 3D 5v5 football match — two halves, live score and match clock, full-time whistle.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f4f1e8'/%3E%3Cpolygon points='16,9 22,13 20,20 12,20 10,13' fill='%2317181c'/%3E%3Ccircle cx='16' cy='16' r='15' fill='none' stroke='%2317181c' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game-wrap">
+  <div id="app"></div>
+
+  <!-- Scoreboard + clock -->
+  <div id="hud" class="hidden">
+    <div class="scoreboard">
+      <span class="team home" id="home-name">CRV</span>
+      <span id="score" class="score">0 – 0</span>
+      <span class="team away" id="away-name">AZC</span>
+      <span class="clock-wrap"><span id="clock">00:00</span><span id="half">1ST HALF</span></span>
+    </div>
+    <div id="keeper-state" class="keeper-state hidden"><span id="keeper-text"></span></div>
+  </div>
+
+  <!-- Centre banner: GOAL! / SAVE / FULL TIME (v5: with scorer chip) -->
+  <div id="banner-wrap"><div id="banner-row"><div id="banner-chip" class="banner-chip hidden"></div><div id="banner"></div></div><div id="banner-sub"></div></div>
+
+  <!-- Shot power bar -->
+  <div id="power"><div id="power-label">SHOT POWER</div><div id="power-track"><div id="power-fill"></div></div></div>
+
+  <!-- Stamina bar (v5): long yellow bar, ">>" sprint icon at the left end, no numbers -->
+  <div id="stamina" class="hidden"><span class="stam-icon">&gt;&gt;</span><div id="stamina-track"><div id="stamina-fill"></div></div></div>
+
+  <!-- Replay skip prompt (v5) -->
+  <div id="skip-prompt" class="hidden">SPACE HOLD TO SKIP</div>
+
+  <!-- Controls hint -->
+  <div id="hint">WASD move · X pass · C through ball / tackle · SPACE hold-release shoot · SHIFT sprint (double-tap = super) · E raise hand · TAB switch player · P pause · M sound</div>
+
+  <button id="mute-btn" title="Sound (M)">🔊</button>
+
+  <!-- Menu -->
+  <div id="menu" class="overlay">
+    <div class="panel">
+      <div class="kicker">5V5 MATCH · NIGHT STADIUM</div>
+      <h1>STADIUM<br>ARCADIUM</h1>
+      <p class="tagline">Five-a-side under the floodlights. Two 45-minute halves at 6× speed — a full match in about 17 minutes.</p>
+
+      <div class="menu-section">
+        <div class="section-title">CHOOSE YOUR CLUB</div>
+        <div id="team-grid" class="team-grid"></div>
+      </div>
+
+      <div class="menu-section">
+        <div class="section-title">OPPONENT</div>
+        <div class="versus"><span class="v-home" id="vs-home">CRIMSON VALE</span><span class="v-vs">VS</span><span class="v-away" id="vs-away">AZURE COAST</span><button id="shuffle-btn" class="shuffle-btn" title="Shuffle opponent">⟳</button></div>
+      </div>
+
+      <div class="menu-section">
+        <div class="section-title">FORMATION</div>
+        <div id="preset-row" class="diff-row"></div>
+        <div class="formation-wrap">
+          <div id="mini-pitch" class="mini-pitch"></div>
+          <div class="formation-info">
+            <div id="preset-shape" class="preset-shape">1-2-2</div>
+            <div id="preset-style" class="preset-style"></div>
+            <div class="captain-title">CAPTAIN — takes the kickoff</div>
+            <div id="captain-list" class="captain-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="menu-section">
+        <div class="section-title">DIFFICULTY</div>
+        <div class="diff-row">
+          <button class="diff-btn" data-diff="casual">Casual</button>
+          <button class="diff-btn active" data-diff="classic">Classic</button>
+          <button class="diff-btn" data-diff="legend">Legend</button>
+        </div>
+      </div>
+
+      <button id="start-btn" class="big-btn">KICK OFF</button>
+      <div id="menu-best" class="best-line"></div>
+      <div class="controls-grid">
+        <span><b>WASD / ←↑→↓</b> move</span><span><b>X</b> short pass</span>
+        <span><b>C</b> through ball / tackle</span><span><b>SPACE</b> shoot (hold = power)</span>
+        <span><b>SHIFT</b> sprint (double-tap = super)</span><span><b>E</b> raise hand</span>
+        <span><b>TAB / Q</b> switch player</span>
+        <span><b>P / ESC</b> pause</span><span><b>M</b> sound</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Results — full-time match stats (reference style: dark panel,
+       team-colour score header, stat rows with the label in the middle).
+       No card rows: this game has no fouls, so no cards are tracked. -->
+  <div id="results" class="overlay hidden">
+    <div class="panel">
+      <div class="kicker">STADIUM ARCADIUM · FULL TIME</div>
+      <h2 id="res-title" class="res-title">YOU WIN! 2–1</h2>
+      <div class="res-board">
+        <div class="res-club" id="res-home-club"><b id="res-home">CRV</b><span id="res-home-name">Crimson Vale</span></div>
+        <div class="res-score-big" id="res-score-big">2 – 1</div>
+        <div class="res-club" id="res-away-club"><b id="res-away">AZC</b><span id="res-away-name">Azure Coast</span></div>
+      </div>
+      <div id="res-score" class="res-score"></div>
+      <div id="res-stats"></div>
+      <div class="res-note">No fouls in this match — yellow and red cards are not part of the game.</div>
+      <div id="res-mvp"></div>
+      <div id="res-scorers" class="scorers"></div>
+      <div id="res-photo"></div>
+      <div id="res-best" class="best-line"></div>
+      <div class="btn-row">
+        <button id="rematch-btn" class="big-btn">REMATCH</button>
+        <button id="menu-btn" class="ghost-btn">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause" class="overlay hidden">
+    <div class="panel small"><h2>PAUSED</h2><p>Press P / ESC to resume.</p></div>
+  </div>
+
+  <!-- Touch controls -->
+  <div id="touch" class="hidden">
+    <div id="joy"><div id="joy-knob"></div></div>
+    <div class="touch-btns">
+      <button id="btn-pass">PASS</button>
+      <button id="btn-thru">THRU</button>
+      <button id="btn-shoot">SHOOT</button>
+      <button id="btn-sprint">SPRINT</button>
+      <button id="btn-swap">SWAP</button>
+    </div>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
