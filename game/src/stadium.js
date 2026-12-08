@@ -1,9 +1,10 @@
-// stadium.js — night stadium: striped pitch, two goals with nets, a
+// stadium.js — DAY stadium: striped pitch, two goals with nets, a
 // continuous two-tier bowl (striped seats, yellow base accent, white
 // membrane roof with open steel truss, dark VIP ring, corner blocks, LED
-// screens), ~2,300 instanced spectators who are people (head + torso +
-// arms), floodlight towers with volumetric cones, dusk sky, ad boards,
-// banners.
+// screens), ~2,300 seated blocky spectators (head + torso + seated legs),
+// bright white day clouds + circling birds, floodlight towers (kept as a
+// stadium feature, cones near-invisible by day), bright blue DAY sky, ad
+// boards, banners.
 
 import { CFG, TEAMS, clamp, rand, pick } from './core.js';
 
@@ -101,11 +102,11 @@ function makeSkyTexture() {
   c.width = 16; c.height = 512;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#060a24');   // zenith: deep night blue
-  grad.addColorStop(0.45, '#1c1445'); // purple
-  grad.addColorStop(0.72, '#7a3b5e'); // dusk magenta
-  grad.addColorStop(0.86, '#e07b39'); // sunset orange at horizon
-  grad.addColorStop(1, '#f2a65a');
+  grad.addColorStop(0, '#1e7fe0');   // zenith: deep bright sky blue
+  grad.addColorStop(0.45, '#4da9f2'); // bright sky blue
+  grad.addColorStop(0.72, '#8ecdf8'); // light blue
+  grad.addColorStop(0.86, '#cfe8fb'); // pale blue at horizon
+  grad.addColorStop(1, '#eaf6ff');
   g.fillStyle = grad;
   g.fillRect(0, 0, 16, 512);
   const t = new THREE.CanvasTexture(c);
@@ -131,13 +132,21 @@ function textBoardTexture(lines, bg, fg, accent) {
   return t;
 }
 
-/* ---------------- dot crowd (v5) ---------------- */
-// The crowd is a dense mass of small coloured dots/capsules — no
-// individual figures, no individual animation. Main stand: dominant
-// pink/magenta; opposite side: yellow/tan; white + dark speckles mixed in.
-const CROWD_MAIN = [0xe91e63, 0xd63384, 0xff5da2, 0xc2185b, 0xe91e63];
-const CROWD_OPP = [0xe8a90c, 0xd8b25a, 0xc9a227, 0xf2c230, 0xe8a90c];
-const CROWD_SPECK = [0xffffff, 0x2e2e38, 0xe8e2d4, 0x3a3f4a];
+/* ---------------- seated blocky crowd (v5 crowd redesign) ---------------- */
+// The crowd is 2,340 seated blocky spectators, in the same visual language
+// as the players (characters.js): a wide flat torso box, a big round head,
+// legs stretched out horizontally toward the pitch. Three instanced meshes
+// (torso / head / legs = 3 draw calls), one shared per-instance transform
+// with different local offsets. Static — matrices set once, no animation.
+// Shirt colours vary per stand: HOME reads red-dominant + neutrals, AWAY
+// blue-dominant + neutrals, MIX a blend — never a flat 70% pink/yellow
+// field, so the stands read as a crowd of people, not a colour block.
+const CROWD_HOME_SHIRTS = [0xc8102e, 0xd43d3d, 0x8f1d2c, 0xe05555, 0xa83232, 0xb01e24];
+const CROWD_AWAY_SHIRTS = [0x1d4ed8, 0x2563eb, 0x1e3a8a, 0x3b82f6, 0x0f2a5c, 0x14264d];
+const CROWD_NEUTRAL_SHIRTS = [0xf2f2f2, 0xe8e2d4, 0xd8d4c8, 0x2e2e38, 0x3a3f4a, 0x1e212b, 0x8a8f98];
+const CROWD_SKINS = [0x6e4530, 0x8a5a3b, 0xc68a5e, 0xe8b98d];
+const CROWD_HAIRS = [0x1a1210, 0xd8b25a, 0x14100c, 0xe8e8e8];
+const CROWD_TROUSERS = [0x1e212b, 0x2e2e38, 0x3a3f4a, 0x14141a, 0x2c3040, 0x4a3f35];
 
 /* ============================================================================
  * STADIUM MODEL INTEGRATION CONTRACT (DESIGN-REV1 §6) — read before touching
@@ -308,35 +317,189 @@ export function buildStadium(scene) {
   const group = new THREE.Group();
   scene.add(group);
 
-  // ---- sky dome + stars + moon ----
+  // DAY fog (overrides the night fog set in game.js before this call):
+  // pale blue, same near/far so depth cueing stays as verified.
+  scene.fog = new THREE.Fog(0xaed0f0, 90, 260);
+
+  // ---- sky dome + sun (DAY: no stars, no moon) ----
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(320, 24, 16),
     new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, fog: false }),
   );
   group.add(sky);
-  const starGeo = new THREE.BufferGeometry();
-  const starPos = [];
-  for (let i = 0; i < 500; i++) {
-    const a = rand(0, Math.PI * 2);
-    const e = rand(0.25, 1.4);
-    const r = 300;
-    starPos.push(Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r);
-  }
-  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
-  group.add(stars);
-  const moon = new THREE.Mesh(
-    new THREE.CircleGeometry(9, 24),
-    new THREE.MeshBasicMaterial({ color: 0xf4ead0, fog: false }),
+  // Sun: warm bright disc high in the sky + a soft glow halo behind it.
+  // Placed (-85, 110, -230) so the full disc + halo sit inside a low
+  // sky-framing shot (camera y≈6 looking up ~8°); clouds (y 34–62) and
+  // birds (y 16–24) sit far below it, so nothing covers it.
+  const sunGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(18, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.35, fog: false }),
   );
-  moon.position.set(-140, 150, -220);
-  moon.lookAt(0, 0, 0);
-  group.add(moon);
+  sunGlow.position.set(-85, 110, -231);
+  sunGlow.lookAt(0, 0, 0);
+  group.add(sunGlow);
+  const sunDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(11, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffdf6b, fog: false }),
+  );
+  sunDisc.position.set(-85, 110, -230);
+  sunDisc.lookAt(0, 0, 0);
+  group.add(sunDisc);
 
-  // ---- lights ----
-  const hemi = new THREE.HemisphereLight(0x8a7bd8, 0x1e4d24, 0.7);
+  // ---- bright white DAY clouds + birds (racing-3d pattern, adapted to
+  // the day stadium: puff clouds drift +X and wrap; dark bird silhouettes
+  // circle above the bowl with flapping wings). DAY mood: clouds are
+  // bright white (Lambert white, no emissive, fog:false) so they read as
+  // white against the blue sky; birds stay dark silhouettes against the
+  // bright gradient. Sun sits above — clouds sit low (y 34–62,
+  // radius ≤ 210, inside the 320 m dome) and birds lower still (y 16–24),
+  // so nothing covers the sun at (-85, 110, -230).
+  const _cq = new THREE.Quaternion(); // identity, reused by clouds/birds
+  const _cm = new THREE.Matrix4();
+  const _cv = new THREE.Vector3();
+  const _cs = new THREE.Vector3();
+  const _cc = new THREE.Color();
+  // 12 puff clouds: one InstancedMesh, 3 flattened spheres each.
+  // Puffs overlap tightly and stay round-ish so each cloud reads as one
+  // gembung mass, not three separate discs.
+  const puffDefs = [[-2.0, 0.1, 0, 1.0], [0, 0.6, 0.3, 1.3], [2.0, 0.05, -0.2, 0.95]];
+  const puffs = [];
+  for (let c = 0; c < 12; c++) {
+    const near = c < 2; // 2 near clouds: lower, bigger, faster
+    const a = rand(0, Math.PI * 2);
+    const r = near ? 120 + rand(0, 30) : 140 + rand(0, 70);
+    const speed = near ? 1.6 + rand(0, 0.4) : 0.8 + rand(0, 0.7);
+    const sc = near ? 1.25 + rand(0, 0.25) : 0.9 + rand(0, 0.5);
+    for (const [dx, dy, dz, ps] of puffDefs) {
+      puffs.push({
+        cx0: Math.cos(a) * r, cy: near ? 34 + rand(0, 6) : 42 + rand(0, 20),
+        cz: Math.sin(a) * r, dx, dy, dz, ps, speed, sc,
+      });
+    }
+  }
+  const cloudIM = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 12, 8),
+    new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000, fog: false }),
+    puffs.length,
+  );
+  cloudIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cloudTints = [0xffffff, 0xf4f8ff, 0xfff8f0, 0xeaf2ff]; // bright white day tints
+  for (let i = 0; i < puffs.length; i++) cloudIM.setColorAt(i, _cc.setHex(pick(cloudTints)));
+  cloudIM.instanceColor.needsUpdate = true;
+  function placeClouds(t) {
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i];
+      // drift +X, wrap inside the sky dome (x in [-200, 200] keeps every
+      // cloud within radius ~290 < 320, so the dome never occludes one)
+      let x = p.cx0 + t * p.speed;
+      x = ((x + 200) % 400 + 400) % 400 - 200;
+      _cm.compose(
+        _cv.set(x + p.dx * p.sc, p.cy + p.dy * p.sc, p.cz + p.dz * p.sc),
+        _cq,
+        _cs.set(5.5 * p.ps * p.sc, 3.4 * p.ps * p.sc, 3.8 * p.ps * p.sc),
+      );
+      cloudIM.setMatrixAt(i, _cm);
+    }
+    cloudIM.instanceMatrix.needsUpdate = true;
+  }
+  placeClouds(0);
+  group.add(cloudIM);
+
+  // 7 birds: dark silhouettes, body + 2 flapping wings + head + tail
+  // = 4 draw calls. Circle above the bowl (r 30–45 m, y 16–24 m,
+  // alternating with glide (slow-breathing envelope, racing pattern).
+  // Deliberately large (wingspan ~6.8 m) and close: at 1280x800 and at
+  // 300 px a racing-size bird shrinks to an unreadable speck — these
+  // must read as BIRDS, not dots. Dark silhouettes stay readable
+  // against the bright blue day sky.
+  const birds = [];
+  for (let i = 0; i < 7; i++) {
+    const r = 30 + rand(0, 15);
+    birds.push({
+      r, y: 16 + rand(0, 8),
+      omega: ((6 + rand(0, 3)) / r) * (Math.random() < 0.5 ? 1 : -1),
+      // Even spacing around the circle (not random phases): the flock
+      // stays spread out, so a match camera always has a bird in frame
+      // instead of all 7 randomly clumping on one side.
+      phase: (i / 7) * Math.PI * 2,
+      flapFreq: 4.5 + rand(0, 1.5), flapPhase: rand(0, Math.PI * 2),
+      glidePhase: rand(0, Math.PI * 2),
+    });
+  }
+  const birdM = new THREE.MeshBasicMaterial({ color: 0x0a0a0a, fog: false });
+  const birdBodies = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), birdM, 7);
+  const wingGeo = new THREE.SphereGeometry(1, 10, 6);
+  wingGeo.scale(0.85, 0.07, 0.38);
+  wingGeo.translate(0.85, 0, 0); // pivot at the wing root
+  const birdWings = new THREE.InstancedMesh(wingGeo, birdM, 14);
+  // Head + tail: from a match camera the birds mostly fly ACROSS the
+  // view, so the wings point at/away from the camera and vanish — the
+  // side profile then needs a head bump + tail fan to read as a bird
+  // (racing has the same parts for the same reason).
+  const birdHeads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), birdM, 7);
+  const birdTails = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), birdM, 7);
+  birdBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  birdWings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  birdHeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  birdTails.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  group.add(birdBodies);
+  group.add(birdWings);
+  group.add(birdHeads);
+  group.add(birdTails);
+  const _bq = new THREE.Quaternion();
+  const _bq2 = new THREE.Quaternion();
+  const _bq3 = new THREE.Quaternion();
+  const _bqFlap = new THREE.Quaternion();
+  const _bqY180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+  const _bUp = new THREE.Vector3(0, 1, 0);
+  const _bFwd = new THREE.Vector3(0, 0, 1);
+  const _bOff = new THREE.Vector3(); // head/tail local offset -> world
+  function placeBirds(t) {
+    for (let i = 0; i < 7; i++) {
+      const b = birds[i];
+      const th = b.phase + b.omega * t;
+      const px = Math.cos(th) * b.r;
+      const pz = Math.sin(th) * b.r;
+      const py = b.y + Math.sin(t * 0.7 + b.glidePhase) * 1.5;
+      const dir = Math.sign(b.omega);
+      const dx = -Math.sin(th) * dir;
+      const dz = Math.cos(th) * dir;
+      _bq.setFromAxisAngle(_bUp, Math.atan2(dx, dz));
+      _bq2.setFromAxisAngle(_bFwd, 0.3 * dir); // bank into the turn
+      _bq.multiply(_bq2);
+      _cm.compose(_cv.set(px, py, pz), _bq, _cs.set(0.8, 0.6, 1.8));
+      birdBodies.setMatrixAt(i, _cm);
+      // head (front-top) + tail fan (rear): the side-profile bird cue
+      _bOff.set(0, 0.28, 1.55).applyQuaternion(_bq);
+      _cm.compose(_cv.set(px + _bOff.x, py + _bOff.y, pz + _bOff.z), _bq, _cs.set(0.32, 0.32, 0.38));
+      birdHeads.setMatrixAt(i, _cm);
+      _bOff.set(0, 0.08, -1.95).applyQuaternion(_bq);
+      _cm.compose(_cv.set(px + _bOff.x, py + _bOff.y, pz + _bOff.z), _bq, _cs.set(1.0, 0.1, 1.2));
+      birdTails.setMatrixAt(i, _cm);
+      // flap, alternating with glide: envelope 0.1–1.0 breathing slowly
+      const env = 0.55 + 0.45 * Math.sin(t * 0.35 + b.glidePhase);
+      const wa = Math.sin(t * b.flapFreq + b.flapPhase) * 0.6 * env + 0.08;
+      _bqFlap.setFromAxisAngle(_bFwd, wa);
+      // right wing: flap about local Z; left wing: same flap mirrored
+      // through a half-turn about Y, so both tips rise together
+      _bq3.copy(_bq).multiply(_bqFlap);
+      _cm.compose(_cv.set(px, py, pz), _bq3, _cs.set(2.0, 2.0, 2.0));
+      birdWings.setMatrixAt(i * 2, _cm);
+      _bq3.copy(_bq).multiply(_bqY180).multiply(_bqFlap);
+      _cm.compose(_cv.set(px, py, pz), _bq3, _cs.set(2.0, 2.0, 2.0));
+      birdWings.setMatrixAt(i * 2 + 1, _cm);
+    }
+    birdBodies.instanceMatrix.needsUpdate = true;
+    birdWings.instanceMatrix.needsUpdate = true;
+    birdHeads.instanceMatrix.needsUpdate = true;
+    birdTails.instanceMatrix.needsUpdate = true;
+  }
+  placeBirds(0);
+
+  // ---- lights (DAY) ----
+  const hemi = new THREE.HemisphereLight(0x9fd4ff, 0x3a7a3a, 0.95);
   group.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe6c0, 1.15); // floodlight key light
+  const sun = new THREE.DirectionalLight(0xfff2d0, 1.4); // daylight sun key light
   sun.position.set(40, 55, 25);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -345,7 +508,7 @@ export function buildStadium(scene) {
   sun.shadow.camera.far = 160;
   sun.shadow.bias = -0.0004;
   group.add(sun);
-  const fill = new THREE.DirectionalLight(0x9db4ff, 0.3);
+  const fill = new THREE.DirectionalLight(0xbfd9ff, 0.4);
   fill.position.set(-30, 40, -35);
   group.add(fill);
 
@@ -436,11 +599,12 @@ export function buildStadium(scene) {
         tower.add(lamp);
       }
     }
-    // volumetric cone toward the pitch
+    // volumetric cone toward the pitch — near-invisible by day (the
+    // towers stay as a stadium feature; the sun is the light now)
     const coneLen = Math.hypot(tx, tz) + 8;
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(11, coneLen, 20, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.045, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.015, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
     );
     cone.position.set(-tx * 0.32, 11, -tz * 0.32);
     cone.lookAt(0, 0, 0);
@@ -578,7 +742,7 @@ export function buildStadium(scene) {
   paintBanner('home', 'CRV', -(P.W / 2 + 2.6));
   paintBanner('away', 'AZC', P.W / 2 + 2.6);
 
-  // ---- crowd: instanced people (head + torso + raised-arms bar) ----
+  // ---- crowd: instanced seated people (torso + head + legs) ----
   const spots = [];
   function longSide(zSign, side) {
     for (let r = 0; r < 8; r++) {
@@ -609,48 +773,75 @@ export function buildStadium(scene) {
   shortSide(1, 'MIX');
 
   const N = spots.length;
-  // One instanced mesh of small capsules (a squashed sphere reads as a
-  // dot-capsule at stand distance). Colour is per-instance.
-  const dotGeo = new THREE.SphereGeometry(0.19, 8, 6);
-  const dotIM = new THREE.InstancedMesh(dotGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
-  dotIM.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  // Three instanced meshes, one per body part. Local +z faces the pitch
+  // (spots carry facing), so the legs box extends toward the pitch.
+  // Seated figure, ~0.9 m tall above the step: legs box 0.36 x 0.13 x
+  // 0.44 centred 0.17 up / 0.18 forward; torso box 0.42 x 0.48 x 0.24
+  // centred 0.40 up; head sphere r 0.135 centred 0.75 up. Back-row head
+  // tops out ~7.37 m, just under the roof underside (7.475 m).
+  const torsoIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.48, 0.24), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  const headIM = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  const legsIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.36, 0.13, 0.44), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  for (const im of [torsoIM, headIM, legsIM]) im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   const dummy = new THREE.Object3D();
-  const dotCol = new THREE.Color();
-  function paintCrowd(/* homeKey, awayKey — kept for the setTeams API; the
-    dot-crowd palette is fixed per stand side, not per club */) {
-    for (let i = 0; i < N; i++) {
-      const s = spots[i];
-      const r = Math.random();
-      let c;
-      if (s.side === 'HOME') c = r < 0.7 ? pick(CROWD_MAIN) : pick(CROWD_SPECK);
-      else if (s.side === 'AWAY') c = r < 0.7 ? pick(CROWD_OPP) : pick(CROWD_SPECK);
-      else c = r < 0.4 ? pick(CROWD_MAIN) : r < 0.8 ? pick(CROWD_OPP) : pick(CROWD_SPECK);
-      dotIM.setColorAt(i, dotCol.setHex(c));
-    }
-    dotIM.instanceColor.needsUpdate = true;
+  const col = new THREE.Color();
+  function shirtFor(side) {
+    const r = Math.random();
+    if (side === 'HOME') return r < 0.55 ? pick(CROWD_HOME_SHIRTS) : pick(CROWD_NEUTRAL_SHIRTS);
+    if (side === 'AWAY') return r < 0.55 ? pick(CROWD_AWAY_SHIRTS) : pick(CROWD_NEUTRAL_SHIRTS);
+    return r < 0.3 ? pick(CROWD_HOME_SHIRTS) : r < 0.6 ? pick(CROWD_AWAY_SHIRTS) : pick(CROWD_NEUTRAL_SHIRTS);
   }
+  function paintCrowd(/* homeKey, awayKey — kept for the setTeams API; the
+    crowd palette is fixed per stand side, not per club */) {
+    for (let i = 0; i < N; i++) {
+      torsoIM.setColorAt(i, col.setHex(shirtFor(spots[i].side)));
+    }
+    torsoIM.instanceColor.needsUpdate = true;
+  }
+  // Per-instance transform: one base rotation/scale per spectator, part
+  // offsets applied in local space (forward = local +z, facing the pitch).
   for (let i = 0; i < N; i++) {
     const s = spots[i];
-    dummy.position.set(s.x, s.y + 0.12, s.z);
-    dummy.rotation.set(0, s.facing, 0);
-    dummy.scale.set(1, 1.7, 1);
+    const jit = rand(-0.06, 0.06); // slight facing jitter, natural crowd
+    dummy.rotation.set(0, s.facing + jit, 0);
+    dummy.scale.setScalar(0.92 + Math.random() * 0.16); // 0.92–1.08 variety
+    // torso: centred on the spot
+    dummy.position.set(s.x, s.y + 0.40, s.z);
     dummy.updateMatrix();
-    dotIM.setMatrixAt(i, dummy.matrix);
+    torsoIM.setMatrixAt(i, dummy.matrix);
+    // head: same x/z, 0.75 up
+    dummy.position.set(s.x, s.y + 0.75, s.z);
+    dummy.updateMatrix();
+    headIM.setMatrixAt(i, dummy.matrix);
+    // legs: 0.17 up, 0.18 forward (local +z -> toward the pitch)
+    dummy.position.set(s.x + Math.sin(s.facing + jit) * 0.18, s.y + 0.17, s.z + Math.cos(s.facing + jit) * 0.18);
+    dummy.updateMatrix();
+    legsIM.setMatrixAt(i, dummy.matrix);
+    // head colour: skin tone, or hair colour for ~30% (reads as hair
+    // from behind / above at stand distance)
+    headIM.setColorAt(i, col.setHex(Math.random() < 0.7 ? pick(CROWD_SKINS) : pick(CROWD_HAIRS)));
+    legsIM.setColorAt(i, col.setHex(pick(CROWD_TROUSERS)));
   }
+  headIM.instanceColor.needsUpdate = true;
+  legsIM.instanceColor.needsUpdate = true;
   paintCrowd();
-  group.add(dotIM);
+  group.add(torsoIM);
+  group.add(headIM);
+  group.add(legsIM);
 
   let crowdMode = 'idle'; // idle | cheerHome | cheerAway | wave
   let waveT = 0;
   let frame = 0;
 
-  // v5: the dot crowd is a static backdrop — NO per-spectator animation
+  // v5: the seated crowd is a static backdrop — NO per-spectator animation
   // (no cheering/standing/waving individuals). The matrices are set once
   // at build time; crowd mode is still tracked for the HUD/test hooks.
   function updateCrowd(/* dt, t */) { /* static */ }
 
   function update(dt, t) {
     updateCrowd(dt, t);
+    placeClouds(t); // slow +X drift, wrapped (36 matrix composes/frame)
+    placeBirds(t);  // 7 circling birds: body+2 wings+head+tail (35 composes/frame)
     // net wobble decay
     for (const k of Object.keys(goals)) {
       const gg = goals[k];
